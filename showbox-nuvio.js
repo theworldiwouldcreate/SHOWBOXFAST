@@ -2,25 +2,14 @@ const CF_BLOCK_TTL_MS = 2 * 60 * 1000;
 const RESULT_CACHE_TTL_MS = 60 * 1000;
 const DEFAULT_TIMEOUT_MS = 4500;
 
-// Set your ShowBox/FebBox UI cookie here when needed (keep out of public repos)
-const SHOWBOX_UI_COOKIE = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3ODgzNzE5OTQsIm5iZiI6MTc4ODM3MTk5NCwiZXhwIjoxODE5NDc2MDE0LCJkYXRhIjp7InVpZCI6MjEyNDMwOSwidG9rZW4iOiI5YWUwOTg0NDI2YTI3M2U5MmIwZDI1OGZlMWQzNjliMiJ9fQ.71oqn8e1o-VjLlPXjl6HIgMJpQzqWBue2VBAvnNZ2aI";
+// Optional fallback if Nuvio settings aren't used; leave blank when using Nuvio settings UI
+const FALLBACK_UI_COOKIE = "";
 
-// Set your actual ShowBox/FebBox endpoint or Worker URL template(s) here.
-// Supported placeholders: {imdbId}, {tmdbId}, {title}, {type}, {season}, {episode}
-const PROVIDER_ENDPOINTS = [
-  // Example: "https://your-worker.workers.dev/stream?imdb={imdbId}&type={type}&s={season}&e={episode}"
-];
+// Point this to your CachedBox / FebShowBox Worker URL
+const WORKER_BASE_URL = "https://cachedbox.theworldiwouldcreate.workers.dev";
 
 const cfBlockedHosts = new Map();
 const responseCache = new Map();
-
-const manifest = {
-  id: "custom.showbox.nuvio",
-  name: "Custom ShowBox",
-  version: "1.0.0",
-  description: "Nuvio stream plugin with timeout, Cloudflare challenge guard, and caching",
-  types: ["movie", "series"],
-};
 
 class CloudflareChallengeError extends Error {
   constructor(url, rayId, status) {
@@ -59,21 +48,6 @@ function isCloudflareChallenge(res, bodyText = "") {
   );
 }
 
-function buildHeaders(extraHeaders = {}) {
-  const headers = {
-    "User-Agent":
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    Accept: "application/json, text/plain, */*",
-    ...extraHeaders,
-  };
-
-  if (SHOWBOX_UI_COOKIE && !headers.Cookie && !headers.cookie) {
-    headers.Cookie = `ui=${SHOWBOX_UI_COOKIE}`;
-  }
-
-  return headers;
-}
-
 async function fetchWithCfGuard(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const host = getHostname(url);
   const blockedUntil = cfBlockedHosts.get(host) || 0;
@@ -96,7 +70,12 @@ async function fetchWithCfGuard(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
       ...options,
       method,
       signal: controller.signal,
-      headers: buildHeaders(options.headers || {}),
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        Accept: "application/json, text/plain, */*",
+        ...(options.headers || {}),
+      },
     });
 
     const text = await res.text();
@@ -125,71 +104,44 @@ async function fetchWithCfGuard(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
   }
 }
 
-function buildEndpointUrl(template, meta = {}) {
-  const replacements = {
-    "{imdbId}": encodeURIComponent(meta.imdbId || ""),
-    "{tmdbId}": encodeURIComponent(meta.tmdbId || ""),
-    "{title}": encodeURIComponent(meta.title || meta.name || ""),
-    "{type}": encodeURIComponent(meta.type || "movie"),
-    "{season}": encodeURIComponent(meta.season ?? ""),
-    "{episode}": encodeURIComponent(meta.episode ?? ""),
-  };
+async function getStreams(tmdbId, mediaType, season, episode, config = {}) {
+  const uiCookie = (config.uiCookie || FALLBACK_UI_COOKIE || "").trim();
+  const normalizedType = mediaType === "tv" || mediaType === "series" ? "series" : "movie";
+  const streamId =
+    normalizedType === "series"
+      ? `tmdb:${tmdbId}:${season || 1}:${episode || 1}`
+      : `tmdb:${tmdbId}`;
 
-  let built = template;
-  for (const [key, val] of Object.entries(replacements)) {
-    built = built.replaceAll(key, val);
-  }
-  return built;
-}
+  const base = WORKER_BASE_URL.replace(/\/+$/, "");
+  const endpoint = `${base}/stream/${normalizedType}/${encodeURIComponent(streamId)}.json`;
 
-function normalizeStreams(rawData) {
-  const list = Array.isArray(rawData)
-    ? rawData
-    : Array.isArray(rawData?.streams)
-    ? rawData.streams
-    : [];
+  try {
+    const data = await fetchWithCfGuard(
+      endpoint,
+      {
+        headers: uiCookie ? { Cookie: `ui=${uiCookie}`, "x-febbox-cookie": uiCookie } : {},
+      },
+      DEFAULT_TIMEOUT_MS
+    );
 
-  return list
-    .filter((item) => item && typeof item.url === "string" && item.url.length > 0)
-    .map((item) => ({
-      name: item.name || "ShowBox",
-      title: item.title || item.quality || item.label || "Stream",
-      url: item.url,
-      behaviorHints: item.behaviorHints || undefined,
-    }));
-}
-
-async function getStreams(meta = {}) {
-  for (const template of PROVIDER_ENDPOINTS) {
-    if (!template || template.includes("example-")) continue;
-
-    const url = buildEndpointUrl(template, meta);
-    try {
-      const data = await fetchWithCfGuard(url, {}, DEFAULT_TIMEOUT_MS);
-      const streams = normalizeStreams(data);
-      if (streams.length > 0) {
-        return streams;
-      }
-    } catch (err) {
-      if (err instanceof CloudflareChallengeError || err.name === "AbortError") {
-        continue;
-      }
+    const rawStreams = Array.isArray(data?.streams) ? data.streams : [];
+    return rawStreams
+      .filter((s) => s && s.url)
+      .map((s) => ({
+        name: s.name || "ShowBox Fast",
+        title: s.title || "Stream",
+        url: s.url,
+        quality: s.quality || "",
+        headers: s.behaviorHints?.proxyHeaders?.request || {},
+      }));
+  } catch (err) {
+    if (err instanceof CloudflareChallengeError || err.name === "AbortError") {
+      return [];
     }
+    return [];
   }
-
-  return [];
-}
-
-if (typeof globalThis !== "undefined") {
-  globalThis.manifest = manifest;
-  globalThis.getStreams = getStreams;
-  globalThis.fetchWithCfGuard = fetchWithCfGuard;
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = {
-    manifest,
-    getStreams,
-    fetchWithCfGuard,
-  };
+  module.exports = { getStreams };
 }
