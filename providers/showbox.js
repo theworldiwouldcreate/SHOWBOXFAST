@@ -3,7 +3,7 @@ const RESULT_CACHE_TTL_MS = 60 * 1000;
 const DEFAULT_TIMEOUT_MS = 4500;
 
 // Optional fallback if Nuvio settings aren't used; leave blank when using Nuvio settings UI
-const FALLBACK_UI_COOKIE = "";
+const FALLBACK_UI_COOKIE = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3ODgzNzE5OTQsIm5iZiI6MTc4ODM3MTk5NCwiZXhwIjoxODE5NDc2MDE0LCJkYXRhIjp7InVpZCI6MjEyNDMwOSwidG9rZW4iOiI5YWUwOTg0NDI2YTI3M2U5MmIwZDI1OGZlMWQzNjliMiJ9fQ.71oqn8e1o-VjLlPXjl6HIgMJpQzqWBue2VBAvnNZ2aI";
 
 // Point this to your CachedBox / FebShowBox Worker URL
 const WORKER_BASE_URL = "https://cachedbox.theworldiwouldcreate.workers.dev";
