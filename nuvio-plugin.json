@@ -1,0 +1,7 @@
+{
+  "id": "custom-showbox-plugin",
+  "name": "Custom ShowBox Plugin",
+  "version": "1.0.0",
+  "description": "ShowBox stream provider with timeout and Cloudflare challenge guard",
+  "scriptUrl": "https://raw.githubusercontent.com/<your-username>/<your-repo>/<branch>/showbox-plugin.js"
+}
