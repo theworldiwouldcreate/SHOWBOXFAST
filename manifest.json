@@ -1,26 +1,13 @@
-{
-  "name": "SHOWBOXFAST",
-  "version": "1.0.0",
-  "description": "Fast ShowBox provider for Nuvio with timeout and Cloudflare guard",
-  "author": "theworldiwouldcreate",
-  "providers": [
-    {
-      "id": "showbox-fast",
-      "name": "ShowBox Fast",
-      "version": "1.0.0",
-      "description": "Direct ShowBox/FebBox streams with fast timeout and CF challenge skip",
-      "url": "https://raw.githubusercontent.com/theworldiwouldcreate/SHOWBOXFAST/main/showbox.js",
-      "formats": ["mp4", "mkv", "m3u8"],
-      "supportedTypes": ["movie", "tv"],
-      "hasSettings": true,
-      "settings": [
-        {
-          "key": "uiCookie",
-          "label": "FebBox UI Cookie",
-          "type": "text",
-          "placeholder": "Paste your ui cookie value here"
-        }
-      ]
-    }
-  ]
-}
+[
+  {
+    "id": "showbox-fast",
+    "name": "ShowBox Fast",
+    "description": "Fast ShowBox stream provider with timeout and Cloudflare guard",
+    "version": "1.0.0",
+    "author": "theworldiwouldcreate",
+    "supportedTypes": ["movie", "tv"],
+    "filename": "providers/showbox.js",
+    "enabled": true,
+    "formats": ["mp4", "mkv", "m3u8"]
+  }
+]
