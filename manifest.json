@@ -13,6 +13,7 @@
       "supportedTypes": ["movie", "tv"],
       "filename": "providers/showbox.js",
       "enabled": true,
+      "hasSettings": true,
       "formats": ["mp4", "mkv", "m3u8"]
     }
   ]
