@@ -1,12 +1,26 @@
-const CF_BLOCK_TTL_MS = 2 * 60 * 1000;     // Skip a CF-challenged host for 2 minutes
-const RESULT_CACHE_TTL_MS = 60 * 1000; // Cache identical lookups for 60 seconds
-const DEFAULT_TIMEOUT_MS = 4500;       // Fail fast after 4.5s if an endpoint stalls
+const CF_BLOCK_TTL_MS = 2 * 60 * 1000;
+const RESULT_CACHE_TTL_MS = 60 * 1000;
+const DEFAULT_TIMEOUT_MS = 4500;
 
-// TODO: Put your ShowBox/FebBox session token here (do NOT commit real secrets to public repos)
-const SHOWBOX_UI_COOKIE = "";
+// Set your ShowBox/FebBox UI cookie here when needed (keep out of public repos)
+const SHOWBOX_UI_COOKIE = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3ODgzNzE5OTQsIm5iZiI6MTc4ODM3MTk5NCwiZXhwIjoxODE5NDc2MDE0LCJkYXRhIjp7InVpZCI6MjEyNDMwOSwidG9rZW4iOiI5YWUwOTg0NDI2YTI3M2U5MmIwZDI1OGZlMWQzNjliMiJ9fQ.71oqn8e1o-VjLlPXjl6HIgMJpQzqWBue2VBAvnNZ2aI";
+
+// Set your actual ShowBox/FebBox endpoint or Worker URL template(s) here.
+// Supported placeholders: {imdbId}, {tmdbId}, {title}, {type}, {season}, {episode}
+const PROVIDER_ENDPOINTS = [
+  // Example: "https://your-worker.workers.dev/stream?imdb={imdbId}&type={type}&s={season}&e={episode}"
+];
 
 const cfBlockedHosts = new Map();
 const responseCache = new Map();
+
+const manifest = {
+  id: "custom.showbox.nuvio",
+  name: "Custom ShowBox",
+  version: "1.0.0",
+  description: "Nuvio stream plugin with timeout, Cloudflare challenge guard, and caching",
+  types: ["movie", "series"],
+};
 
 class CloudflareChallengeError extends Error {
   constructor(url, rayId, status) {
@@ -111,31 +125,47 @@ async function fetchWithCfGuard(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
   }
 }
 
+function buildEndpointUrl(template, meta = {}) {
+  const replacements = {
+    "{imdbId}": encodeURIComponent(meta.imdbId || ""),
+    "{tmdbId}": encodeURIComponent(meta.tmdbId || ""),
+    "{title}": encodeURIComponent(meta.title || meta.name || ""),
+    "{type}": encodeURIComponent(meta.type || "movie"),
+    "{season}": encodeURIComponent(meta.season ?? ""),
+    "{episode}": encodeURIComponent(meta.episode ?? ""),
+  };
+
+  let built = template;
+  for (const [key, val] of Object.entries(replacements)) {
+    built = built.replaceAll(key, val);
+  }
+  return built;
+}
+
 function normalizeStreams(rawData) {
-  if (!rawData || !Array.isArray(rawData.streams)) return [];
-  return rawData.streams
-    .filter((item) => item && item.url)
+  const list = Array.isArray(rawData)
+    ? rawData
+    : Array.isArray(rawData?.streams)
+    ? rawData.streams
+    : [];
+
+  return list
+    .filter((item) => item && typeof item.url === "string" && item.url.length > 0)
     .map((item) => ({
       name: item.name || "ShowBox",
-      title: item.title || item.quality || "Stream",
+      title: item.title || item.quality || item.label || "Stream",
       url: item.url,
+      behaviorHints: item.behaviorHints || undefined,
     }));
 }
 
 async function getStreams(meta = {}) {
-  // TODO: Replace these placeholder URLs with your real ShowBox/FebBox endpoint URLs
-  const endpoints = [
-    meta.imdbId
-      ? `https://example-primary.host/api?imdb=${encodeURIComponent(meta.imdbId)}`
-      : null,
-    meta.title
-      ? `https://example-fallback.host/api?title=${encodeURIComponent(meta.title)}`
-      : null,
-  ].filter(Boolean);
+  for (const template of PROVIDER_ENDPOINTS) {
+    if (!template || template.includes("example-")) continue;
 
-  for (const endpoint of endpoints) {
+    const url = buildEndpointUrl(template, meta);
     try {
-      const data = await fetchWithCfGuard(endpoint, {}, 4000);
+      const data = await fetchWithCfGuard(url, {}, DEFAULT_TIMEOUT_MS);
       const streams = normalizeStreams(data);
       if (streams.length > 0) {
         return streams;
@@ -144,7 +174,6 @@ async function getStreams(meta = {}) {
       if (err instanceof CloudflareChallengeError || err.name === "AbortError") {
         continue;
       }
-      // Other network or parse errors also move on to the next endpoint
     }
   }
 
@@ -152,6 +181,15 @@ async function getStreams(meta = {}) {
 }
 
 if (typeof globalThis !== "undefined") {
+  globalThis.manifest = manifest;
   globalThis.getStreams = getStreams;
   globalThis.fetchWithCfGuard = fetchWithCfGuard;
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    manifest,
+    getStreams,
+    fetchWithCfGuard,
+  };
 }
